@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 from auth import current_user, require_roles
 from db import audit, connect, row_to_dict, rows_to_list, record_change
 from policies import require_intent_open
+from risk_svc import mint_blocked_by_risk
 
 router = APIRouter(prefix="/api/xchain/witnesses", tags=["witnesses"])
 
@@ -24,12 +25,17 @@ class WitnessBody(BaseModel):
 @router.get("")
 def list_witnesses(user=Depends(current_user)):
     with connect() as conn:
-        return rows_to_list(
-            conn.execute(
-                "SELECT a.*, i.intent_code FROM attestations a "
-                "JOIN lock_intents i ON i.id=a.intent_id ORDER BY a.id DESC"
-            ).fetchall()
-        )
+        rows = conn.execute(
+            "SELECT a.*, i.intent_code FROM attestations a "
+            "JOIN lock_intents i ON i.id=a.intent_id ORDER BY a.id DESC"
+        ).fetchall()
+        out = []
+        for row in rows:
+            d = row_to_dict(row)
+            # 铸证联动：见证页同步呈现其意图的铸造写口拦截态
+            d["risk_blocked"] = mint_blocked_by_risk(conn, d["intent_id"])
+            out.append(d)
+        return out
 
 
 @router.post("")

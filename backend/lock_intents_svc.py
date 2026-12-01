@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 from auth import current_user, require_roles
 from db import audit, connect, row_to_dict, rows_to_list, record_change
 from policies import guard_write_path
+from risk_svc import mint_blocked_by_risk
 
 router = APIRouter(prefix="/api/xchain/lock-intents", tags=["lock-intents"])
 
@@ -27,12 +28,17 @@ class IntentBody(BaseModel):
 @router.get("")
 def list_intents(user=Depends(current_user)):
     with connect() as conn:
-        return rows_to_list(
-            conn.execute(
-                "SELECT li.*, b.title bridge_title FROM lock_intents li "
-                "JOIN bridges b ON b.id=li.bridge_id ORDER BY li.id DESC"
-            ).fetchall()
-        )
+        rows = conn.execute(
+            "SELECT li.*, b.title bridge_title FROM lock_intents li "
+            "JOIN bridges b ON b.id=li.bridge_id ORDER BY li.id DESC"
+        ).fetchall()
+        out = []
+        for row in rows:
+            d = row_to_dict(row)
+            # 铸证联动：意图页直接暴露写口拦截态，禁与风控页口径分裂
+            d["risk_blocked"] = mint_blocked_by_risk(conn, d["id"])
+            out.append(d)
+        return out
 
 
 @router.post("")

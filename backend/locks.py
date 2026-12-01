@@ -34,9 +34,20 @@ def _holder(conn, resource_key: str) -> str | None:
     return row["holder"] if row else None
 
 
+def record_contend(conn, resource_key: str, holder: str, reason: str = "") -> None:
+    """争用败者只占位：落 contend 事件，不顶替持闸人、不产生正式写口落笔。"""
+    code = f"LKC-{int(time.time() * 1000) % 10_000_000:07d}-{os.urandom(2).hex()}"
+    conn.execute(
+        "INSERT INTO lock_events(code,resource_key,holder,action,reason,created_at) "
+        "VALUES(?,?,?,?,?,?)",
+        (code, resource_key, holder, "contend", reason, time.time()),
+    )
+
+
 def try_acquire(conn, resource_key: str, holder: str, reason: str = "") -> bool:
     existing = _holder(conn, resource_key)
     if existing and existing != holder:
+        record_contend(conn, resource_key, holder, reason)
         return False
     if existing:
         return True

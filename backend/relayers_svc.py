@@ -27,6 +27,31 @@ def list_relayers(user=Depends(current_user)):
         )
 
 
+@router.get("/mint-gate")
+def mint_gate_contention(user=Depends(current_user)):
+    """中继视角的铸造写闸：在持闸键与争用败者占位（mint:intent:* 专卷）。"""
+    with connect() as conn:
+        held = rows_to_list(
+            conn.execute(
+                "SELECT resource_key, holder, reason, created_at FROM lock_events e "
+                "WHERE action='acquire' AND resource_key LIKE 'mint:intent:%' "
+                "AND id > COALESCE((SELECT MAX(id) FROM lock_events WHERE resource_key=e.resource_key "
+                "AND action='release'), 0) ORDER BY id DESC"
+            ).fetchall()
+        )
+        contends = rows_to_list(
+            conn.execute(
+                "SELECT resource_key, holder, reason, created_at FROM lock_events "
+                "WHERE action='contend' AND resource_key LIKE 'mint:intent:%' ORDER BY id DESC LIMIT 200"
+            ).fetchall()
+        )
+        return {
+            "held": held,
+            "contend": contends,
+            "placeholder_count": len(contends),
+        }
+
+
 @router.post("/heartbeat")
 def heartbeat(body: HeartbeatBody, user=Depends(require_roles("operator", "admin"))):
     with connect() as conn:
